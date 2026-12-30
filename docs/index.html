@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prédiction de Réponse aux Campagnes — Ciblage marketing par XGBoost</title>
+<meta name="description" content="Projet de data science : prédire quels clients répondront à une campagne marketing. XGBoost ROC-AUC 0,9000, feature engineering, SHAP. Par Nimath Barbara Saroukou.">
+<style>
+  :root{
+    --bg:#0d1117; --bg2:#010409; --card:#161b22; --card2:#1c2330; --line:#30363d;
+    --ink:#e6edf3; --soft:#8b949e; --green:#3fb950; --blue:#58a6ff; --gold:#d29922; --red:#f8817a;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font-family:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.6}
+  a{color:var(--blue);text-decoration:none} a:hover{text-decoration:underline}
+  code{font-family:var(--mono);font-size:.92em;background:var(--card2);padding:1px 6px;border-radius:6px}
+  header.site{background:var(--bg2);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  .nav{max-width:1080px;margin:0 auto;padding:12px 22px;display:flex;align-items:center;gap:12px}
+  .mark{width:36px;height:36px;border-radius:8px;background:var(--card);border:1px solid var(--line);
+        display:flex;align-items:center;justify-content:center;font-family:var(--mono);color:var(--green);font-weight:700}
+  .nav .path{font-family:var(--mono);font-size:.95rem;color:var(--ink)}
+  .nav .path span{color:var(--soft)}
+  .nav .sp{flex:1}
+  .nav a.btn{border:1px solid var(--line);color:var(--ink);padding:6px 14px;border-radius:8px;font-size:.88rem;background:var(--card)}
+  .nav a.btn:hover{border-color:var(--soft);text-decoration:none}
+  .hero{max-width:1080px;margin:0 auto;padding:46px 22px 6px;display:grid;grid-template-columns:1.05fr 1fr;gap:34px;align-items:center}
+  .hero .kicker{font-family:var(--mono);color:var(--green);font-size:.85rem}
+  .hero h1{font-size:2.35rem;line-height:1.15;margin:10px 0 12px;font-weight:800;letter-spacing:-.5px}
+  .hero h1 em{font-style:normal;color:var(--blue)}
+  .hero p{color:var(--soft);font-size:1.03rem;margin:0 0 18px}
+  .badges{display:flex;flex-wrap:wrap;gap:8px}
+  .badge{font-family:var(--mono);font-size:.78rem;border:1px solid var(--line);background:var(--card);
+         border-radius:999px;padding:4px 12px;color:var(--soft)}
+  .badge b{color:var(--ink)}
+  .term{background:var(--bg2);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.45)}
+  .term .bar{display:flex;gap:8px;align-items:center;background:var(--card);padding:10px 14px;border-bottom:1px solid var(--line)}
+  .dot{width:12px;height:12px;border-radius:50%}
+  .term .title{margin-left:8px;font-family:var(--mono);font-size:.8rem;color:var(--soft)}
+  .term pre{margin:0;padding:16px 18px;font-family:var(--mono);font-size:.84rem;line-height:1.7;color:#c9d1d9;overflow-x:auto}
+  .term .p{color:var(--green)} .term .n{color:var(--gold)} .term .c{color:var(--soft)}
+  main{max-width:1080px;margin:0 auto;padding:26px 22px 8px}
+  section.blk{margin-bottom:30px}
+  h2.sec{font-family:var(--mono);font-size:1.02rem;color:var(--soft);font-weight:600;margin:0 0 14px}
+  h2.sec::before{content:"# ";color:var(--green)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px 26px}
+  .card p{color:var(--soft)} .card p b,.card p strong{color:var(--ink)}
+  button.go{background:var(--green);color:#06280f;border:none;padding:11px 26px;border-radius:8px;
+            font:inherit;font-weight:700;cursor:pointer}
+  button.go:hover{filter:brightness(1.1)}
+  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+  .metric{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px;text-align:center}
+  .metric .v{font-family:var(--mono);font-size:1.45rem;font-weight:700}
+  .metric .l{color:var(--soft);font-size:.74rem;text-transform:uppercase;letter-spacing:1px}
+  .cm{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:430px}
+  .cm .cell{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--bg)}
+  .cm .cell .v{font-family:var(--mono);font-size:1.3rem;font-weight:700}
+  .cm .cell .l{color:var(--soft);font-size:.78rem}
+  .cm .good{border-color:rgba(63,185,80,.5)} .cm .bad{border-color:rgba(248,81,73,.55)}
+  input[type=range]{width:260px;accent-color:var(--green)}
+  table{width:100%;border-collapse:collapse;font-size:.93rem}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--soft);font-family:var(--mono);font-size:.78rem;text-transform:uppercase;letter-spacing:.5px}
+  td.num{font-family:var(--mono);text-align:right} th.num{text-align:right}
+  .feats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .feat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+  .feat .ic{font-size:1.25rem}
+  .feat h3{margin:8px 0 6px;font-size:1.02rem}
+  .feat p{margin:0;color:var(--soft);font-size:.93rem}
+  .bar2{height:8px;background:var(--card2);border-radius:99px;margin-top:4px;overflow:hidden}
+  .bar2 i{display:block;height:100%;background:var(--blue);border-radius:99px}
+  footer{max-width:1080px;margin:0 auto;padding:10px 22px 42px;color:var(--soft);font-size:.9rem;
+         display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between}
+  .scrollx{overflow-x:auto}
+  @media (max-width:860px){ .hero{grid-template-columns:1fr} .feats{grid-template-columns:1fr}
+    .metrics{grid-template-columns:1fr 1fr} .hero h1{font-size:1.95rem} .nav .path span{display:none} }
+</style>
+</head>
+<body>
+<header class="site">
+  <div class="nav">
+    <div class="mark">&gt;_</div>
+    <div class="path">Barbaranimath <span>/</span> dashboard-marketing</div>
+    <div class="sp"></div>
+    <a class="btn" href="https://github.com/Barbaranimath/dashboard-marketing">★ GitHub</a>
+    <a class="btn" href="https://portfolio-ashy-nine-41.vercel.app/projects/campagnes-marketing">Portfolio</a>
+  </div>
+</header>
+
+<section class="hero">
+  <div>
+    <div class="kicker">$ whoami — data science · marketing</div>
+    <h1>Prédiction de Réponse<br>aux Campagnes <em>XGBoost</em></h1>
+    <p>Transformer une campagne de masse en <strong style="color:var(--ink)">ciblage précis et rentable</strong> :
+       prédire, parmi <strong style="color:var(--ink)">2 240 clients</strong>, lesquels répondront à la prochaine offre —
+       et ne solliciter qu'eux. Le levier n'est pas seulement le modèle : c'est le
+       <strong style="color:var(--ink)">feature engineering</strong> (dépenses totales, achats cumulés, campagnes déjà acceptées, âge)
+       qui fait passer le ROC-AUC à <strong style="color:var(--ink)">0,9000</strong>.</p>
+    <div class="badges">
+      <span class="badge">modèle <b>XGBoost</b></span>
+      <span class="badge">ROC-AUC <b>0,9000</b></span>
+      <span class="badge">features <b>4 créées</b></span>
+      <span class="badge">explicabilité <b>SHAP</b></span>
+      <span class="badge">statut <b style="color:var(--green)">● en ligne</b></span>
+    </div>
+  </div>
+  <div class="term">
+    <div class="bar"><span class="dot" style="background:#f85149"></span><span class="dot" style="background:#d29922"></span><span class="dot" style="background:#3fb950"></span><span class="title">bash — dashboard-marketing : résultats (jeu de test)</span></div>
+    <pre><span class="c"># dataset : Marketing Campaign (2 240 clients)</span>
+modeles_compares       : XGBoost, Logistique,
+                         Random Forest
+xgboost_roc_auc        : <span class="n">0.9000</span>
+logistique_roc_auc     : <span class="n">0.8817</span>
+random_forest_roc_auc  : <span class="n">0.8753</span>
+features_creees        : TotalSpent,
+                         TotalPurchases,
+                         TotalCampaignsAccepted,
+                         Age
+top_predictcions (SHAP): recence, anciennete,
+                         historique campagnes</pre>
+  </div>
+</section>
+
+<main>
+  <section class="blk">
+    <h2 class="sec">mini-démo-en-direct</h2>
+    <div class="card">
+      <p style="margin-top:0">Le vrai modèle XGBoost a été entraîné hors ligne sur les 2 240 clients (résultats ci-dessous).
+         Cette mini-démo entraîne <b>une régression logistique dans votre navigateur</b> sur des clients
+         <b>synthétiques</b> générés à la volée, puis montre l'intérêt business du score : en ne ciblant que les
+         clients les mieux notés, on capture l'essentiel des répondants pour une fraction du budget d'envoi.</p>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:14px 0">
+        <button class="go" id="trainBtn">▶ Entraîner le mini-modèle</button>
+        <label style="color:var(--soft)">Part des clients ciblés : <b id="thrVal" style="color:var(--ink)">20 %</b>
+          <input type="range" id="thr" min="5" max="100" step="5" value="20"></label>
+      </div>
+      <div id="demoOut"><p style="color:var(--soft)">Cliquez sur « Entraîner » — l'entraînement prend une fraction de seconde.</p></div>
+    </div>
+  </section>
+
+  <section class="blk">
+    <h2 class="sec">résultats-du-vrai-projet</h2>
+    <div class="card">
+      <div class="metrics">
+        <div class="metric"><div class="v" style="color:var(--gold)">0,9000</div><div class="l">ROC-AUC (XGBoost)</div></div>
+        <div class="metric"><div class="v">2 240</div><div class="l">Clients analysés</div></div>
+        <div class="metric"><div class="v">4</div><div class="l">Features créées</div></div>
+        <div class="metric"><div class="v">3</div><div class="l">Modèles comparés</div></div>
+      </div>
+      <p>XGBoost (0,9000) devance la régression logistique (0,8817) et le Random Forest (0,8753). L'analyse SHAP isole
+         les trois prédicteurs dominants : <b>la récence de la dernière interaction</b>, <b>l'ancienneté du client</b> et
+         <b>son historique d'acceptation des campagnes</b>. Cibler devient chirurgical : on contacte les clients
+         susceptibles de convertir, pas tout le fichier.</p>
+    </div>
+  </section>
+
+  <section class="blk">
+    <h2 class="sec">méthode</h2>
+    <div class="feats">
+      <div class="feat"><div class="ic">🛠️</div><h3>Feature engineering</h3>
+        <p>TotalSpent, TotalPurchases, TotalCampaignsAccepted et Age (depuis l'année de naissance) : quatre variables construites qui portent l'essentiel du signal.</p></div>
+      <div class="feat"><div class="ic">⚖️</div><h3>Rééquilibrage SMOTE</h3>
+        <p>Les répondants sont minoritaires : SMOTE équilibre l'entraînement, jamais le jeu de test.</p></div>
+      <div class="feat"><div class="ic">🏁</div><h3>Trois modèles comparés</h3>
+        <p>XGBoost, régression logistique et Random Forest, départagés au ROC-AUC sur données jamais vues.</p></div>
+      <div class="feat"><div class="ic">🔍</div><h3>SHAP</h3>
+        <p>Les prédicteurs dominants sont nommés et mesurés — le marketing sait sur quels leviers agir.</p></div>
+      <div class="feat"><div class="ic">🎯</div><h3>Du score au budget</h3>
+        <p>Un score ne sert à rien sans décision : la courbe de capture dit quelle part du fichier contacter pour quel retour.</p></div>
+      <div class="feat"><div class="ic">📏</div><h3>Normalisation</h3>
+        <p>Variables mises à l'échelle avant modélisation pour que les montants ne dominent pas les comptages.</p></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div>© 2026 Nimath Barbara Saroukou — conçu, codé et déployé par elle-même.</div>
+  <div><a href="https://github.com/Barbaranimath/dashboard-marketing">Code source</a> · <a href="https://portfolio-ashy-nine-41.vercel.app">Portfolio</a></div>
+</footer>
+
+<script>
+"use strict";
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function randn(rnd){let u=0,v=0;while(!u)u=rnd();while(!v)v=rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+/* Clients synthétiques : la réponse dépend surtout de la récence, de l'ancienneté et de l'historique */
+const FEATS=["Récence (jours)","Ancienneté (mois)","Campagnes acceptées","Dépenses totales","Achats web","Visites web / mois"];
+function genData(n, seed){
+  const rnd=mulberry32(seed);const X=[],y=[];
+  for(let i=0;i<n;i++){
+    const recence=Math.max(1,Math.round(50+45*randn(rnd)));
+    const anciennete=Math.max(1,Math.round(30+16*randn(rnd)));
+    const campagnes=Math.max(0,Math.round(1.1+1.1*randn(rnd)));
+    const depenses=Math.max(20,Math.round(900+650*randn(rnd)));
+    const achatsWeb=Math.max(0,Math.round(6+3.4*randn(rnd)));
+    const visites=Math.max(0,Math.round(5+2.6*randn(rnd)));
+    const logit=-3.1 -0.028*recence +0.035*anciennete +0.85*campagnes +0.0011*depenses +0.10*achatsWeb -0.06*visites + 0.5*randn(rnd);
+    const p=1/(1+Math.exp(-logit));
+    X.push([recence,anciennete,campagnes,depenses,achatsWeb,visites]);y.push(rnd()<p?1:0);
+  }
+  return{X,y};
+}
+function trainLR(X,y,epochs,lr){
+  const d=X[0].length;const w=new Array(d).fill(0);let b=0;
+  const mu=[],sd=[];
+  for(let j=0;j<d;j++){const m=X.reduce((a,r)=>a+r[j],0)/X.length;mu.push(m);
+    sd.push(Math.sqrt(X.reduce((a,r)=>a+(r[j]-m)*(r[j]-m),0)/X.length)||1);}
+  const Z=X.map(r=>r.map((v,j)=>(v-mu[j])/sd[j]));
+  const nPos=y.reduce((a,b2)=>a+b2,0), posW=(y.length-nPos)/Math.max(1,nPos);
+  for(let e=0;e<epochs;e++){
+    const gw=new Array(d).fill(0);let gb=0;
+    for(let i=0;i<Z.length;i++){let s=b;for(let j=0;j<d;j++)s+=w[j]*Z[i][j];
+      const p=1/(1+Math.exp(-s));const err=(p-y[i])*(y[i]?posW:1);
+      for(let j=0;j<d;j++)gw[j]+=err*Z[i][j];gb+=err;}
+    for(let j=0;j<d;j++)w[j]-=lr*gw[j]/Z.length;b-=lr*gb/Z.length;
+  }
+  return{score(r){let s=b;for(let j=0;j<d;j++)s+=w[j]*(r[j]-mu[j])/sd[j];return 1/(1+Math.exp(-s));},
+         importance:FEATS.map((f,j)=>({f,v:Math.round(Math.abs(w[j])*100)/100})).sort((a,b2)=>b2.v-a.v)};
+}
+function auc(scores,y){
+  const pairs=scores.map((s,i)=>[s,y[i]]).sort((a,b)=>a[0]-b[0]);
+  let rankSum=0,nPos=0,nNeg=0;let i=0;const ranks=new Array(pairs.length);
+  while(i<pairs.length){let j=i;while(j+1<pairs.length&&pairs[j+1][0]===pairs[i][0])j++;
+    const avg=(i+j)/2+1;for(let k=i;k<=j;k++)ranks[k]=avg;i=j+1;}
+  pairs.forEach((p,k)=>{if(p[1]===1){rankSum+=ranks[k];nPos++;}else nNeg++;});
+  return Math.round(((rankSum-nPos*(nPos+1)/2)/(nPos*nNeg))*10000)/10000;
+}
+function captureAt(scores,y,pct){
+  const order=scores.map((s,i)=>i).sort((a,b)=>scores[b]-scores[a]);
+  const k=Math.max(1,Math.round(order.length*pct/100));
+  const totalPos=y.reduce((a,b)=>a+b,0);
+  let cap=0;for(let t=0;t<k;t++)cap+=y[order[t]];
+  return{targeted:k,captured:cap,totalPos,rate:totalPos?Math.round(cap/totalPos*1000)/10:0};
+}
+function runDemo(){
+  const train=genData(2240,11), test=genData(1500,77);
+  const model=trainLR(train.X,train.y,120,0.5);
+  const scores=test.X.map(r=>model.score(r));
+  return{scores,y:test.y,model,auc:auc(scores,test.y),
+         nResp:test.y.reduce((a,b)=>a+b,0),n:test.y.length};
+}
+if(typeof document!=="undefined"){
+  const $=id=>document.getElementById(id);
+  let demo=null;
+  function show(){
+    if(!demo)return;
+    const pct=parseInt($("thr").value,10);$("thrVal").textContent=pct+" %";
+    const c=captureAt(demo.scores,demo.y,pct);
+    const imp=demo.model.importance.map(o=>'<div style="min-width:200px;flex:1"><div style="display:flex;justify-content:space-between;font-size:.9rem"><span>'+o.f+'</span><b style="font-family:var(--mono)">'+String(o.v).replace(".",",")+'</b></div><div class="bar2"><i style="width:'+Math.min(100,o.v*45)+'%"></i></div></div>').join("");
+    $("demoOut").innerHTML=
+      '<div class="metrics" style="grid-template-columns:repeat(3,1fr)">'
+      +'<div class="metric"><div class="v" style="color:var(--gold)">'+String(demo.auc).replace(".",",")+'</div><div class="l">ROC-AUC (mini-démo)</div></div>'
+      +'<div class="metric"><div class="v">'+c.targeted.toLocaleString("fr-CA")+'</div><div class="l">Clients contactés</div></div>'
+      +'<div class="metric"><div class="v">'+String(c.rate).replace(".",",")+' %</div><div class="l">Des répondants capturés</div></div></div>'
+      +'<p style="color:var(--soft)">Jeu de test synthétique : '+demo.n.toLocaleString("fr-CA")+' clients, '+demo.nResp+' répondants. En ciblant les '+pct+' % les mieux notés ('+c.targeted+' clients), on capture '+c.captured+' des '+c.totalPos+' répondants — au lieu de payer '+demo.n.toLocaleString("fr-CA")+' envois.</p>'
+      +'<p style="color:var(--soft);margin-bottom:6px">Variables les plus influentes du mini-modèle (coefficients) :</p>'
+      +'<div style="display:flex;gap:16px;flex-wrap:wrap">'+imp+'</div>';
+  }
+  $("trainBtn").addEventListener("click",()=>{demo=runDemo();show();});
+  $("thr").addEventListener("input",show);
+}
+if(typeof module!=="undefined")module.exports={genData,trainLR,auc,captureAt,runDemo};
+</script>
+</body>
+</html>
